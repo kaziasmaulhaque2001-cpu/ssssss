@@ -1,0 +1,148 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Validation for Bookings
+    function isValidBooking(booking) {
+      return booking.keys().hasAll(['id', 'clientName', 'weddingDate', 'venue', 'packageName', 'totalAmount', 'paidAmount', 'status', 'type', 'photographer', 'createdAt', 'updatedAt', 'userId'])
+        && booking.id is string && booking.id.size() <= 128
+        && booking.clientName is string && booking.clientName.size() <= 200
+        && booking.weddingDate is string && booking.weddingDate.size() <= 20
+        && booking.venue is string && booking.venue.size() <= 300
+        && booking.packageName is string && booking.packageName.size() <= 200
+        && booking.totalAmount is number
+        && booking.paidAmount is number
+        && booking.status in ['pending', 'confirmed', 'completed', 'cancelled', 'in_progress']
+        && booking.type in ['production', 'freelancer']
+        && booking.photographer is string && booking.photographer.size() <= 200
+        && booking.createdAt is number
+        && booking.updatedAt is number
+        && booking.userId is string && booking.userId.size() <= 128;
+    }
+
+    // Validation for Payments
+    function isValidPayment(payment) {
+      return payment.keys().hasAll(['id', 'bookingId', 'clientName', 'amount', 'date', 'paymentMethod', 'status', 'createdAt', 'updatedAt', 'userId'])
+        && payment.id is string && payment.id.size() <= 128
+        && payment.bookingId is string && payment.bookingId.size() <= 128
+        && payment.clientName is string && payment.clientName.size() <= 200
+        && payment.amount is number
+        && payment.date is string && payment.date.size() <= 20
+        && payment.paymentMethod in ['Bank Transfer', 'Cash', 'Credit Card', 'PayPal', 'Other', 'UPI', 'Cheque', 'Card']
+        && payment.status in ['completed', 'pending']
+        && payment.createdAt is number
+        && payment.updatedAt is number
+        && payment.userId is string && payment.userId.size() <= 128;
+    }
+
+    // Validation for Freelance Jobs
+    function isValidFreelanceJob(job) {
+      return job.keys().hasAll(['id', 'studioName', 'contactPerson', 'contactPhone', 'eventDate', 'location', 'eventTypes', 'totalAmount', 'advancePayment', 'dueAmount', 'paymentStatus', 'createdAt', 'updatedAt', 'userId'])
+        && job.id is string && job.id.size() <= 128
+        && job.studioName is string && job.studioName.size() <= 200
+        && job.contactPerson is string && job.contactPerson.size() <= 200
+        && job.contactPhone is string && job.contactPhone.size() <= 30
+        && job.eventDate is string && job.eventDate.size() <= 20
+        && job.location is string && job.location.size() <= 300
+        && job.eventTypes is list && job.eventTypes.size() <= 20
+        && (job.eventTypes.size() == 0 || job.eventTypes[0] is string)
+        && job.totalAmount is number
+        && job.advancePayment is number
+        && job.dueAmount is number
+        && job.paymentStatus in ['Pending', 'Partial', 'Paid']
+        && job.createdAt is number
+        && job.updatedAt is number
+        && job.userId is string && job.userId.size() <= 128
+        && (!('notes' in job) || (job.notes is string && job.notes.size() <= 5000))
+        && (!('customEventType' in job) || (job.customEventType is string && job.customEventType.size() <= 100))
+        && (!('events' in job) || (job.events is list));
+    }
+
+    // Bookings collection
+    match /bookings/{bookingId} {
+      allow get: if true;
+      allow list: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.userId;
+      allow update: if (isSignedIn() && (resource.data.userId == request.auth.uid || request.auth.token.firebase.sign_in_provider == 'anonymous')) || request.auth == null;
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // Payments collection
+    match /payments/{paymentId} {
+      allow read, write: if isSignedIn();
+    }
+
+    // Settings collection
+    match /settings/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Secure Telegram Bot Configuration collection (allowing authenticated users access to their own document)
+    match /telegram_secure/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Telegram Logs collection
+    match /telegram_logs/{logId} {
+      allow read, write: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid || request.resource.data.userId == request.auth.uid);
+    }
+
+    // Telegram Reminders collection
+    match /telegram_reminders/{reminderId} {
+      allow read, write: if isSignedIn();
+    }
+
+    // Clients collection
+    match /clients/{clientId} {
+      allow read, write: if isSignedIn();
+    }
+
+    // Packages collection
+    match /packages/{packageId} {
+      allow read, write: if isSignedIn();
+    }
+
+    // Users collection
+    match /users/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Agreements collection
+    match /agreements/{agreementId} {
+      allow read, write: if isSignedIn();
+    }
+
+    // Invoices collection
+    match /invoices/{invoiceId} {
+      allow read, write: if isSignedIn();
+    }
+
+    // Receipts collection
+    match /receipts/{receiptId} {
+      allow read, write: if isSignedIn();
+    }
+
+    // Freelance Jobs collection
+    match /freelance_jobs/{jobId} {
+      allow get: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.userId && isValidFreelanceJob(request.resource.data);
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && request.auth.uid == request.resource.data.userId && isValidFreelanceJob(request.resource.data);
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+  }
+}
